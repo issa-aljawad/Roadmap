@@ -14,6 +14,12 @@ cat "$PREFIX/share/applications/roadmap.desktop"
 ldd "$PREFIX/bin/roadmap"
 objdump -T "$PREFIX/bin/roadmap" | grep -o 'GLIBC\(XX\)\?_[0-9.]*' | sort -Vu | tail -3
 
+# As a screen reader does when it starts.
+for what in IsEnabled ScreenReaderEnabled; do
+    dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus \
+        org.freedesktop.DBus.Properties.Set \
+        string:org.a11y.Status string:$what variant:boolean:true
+done
 openbox &
 sleep 1
 export ROADMAP_DATA_DIR="$try/data"
@@ -51,7 +57,8 @@ xdotool key Escape
 xdotool key Tab Tab Tab
 sleep 0.5
 import -window root shots/5-tab.png
-python3 installer/linux/read.py | tee shots/read.txt
+python3 installer/linux/read.py >shots/read.txt
+cat shots/read.txt
 xdotool key Escape
 # Copying between apps, the window's own buttons, and closing.
 xdotool mousemove $((X + WIDTH - 70)) $((Y + 30)) click 1
