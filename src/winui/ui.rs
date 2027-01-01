@@ -6,14 +6,18 @@ use crate::app::{
     ALIGNS, App, Ask, Bar, BarMore, Button as Press, Cmd, Cursor, Dialog, Editor, Export, Mods,
     Panel, Row, Spot, Toast, Tool, shown_name,
 };
-use crate::gfx::{Gfx, Pictures, Pt, Rect, Rgb, mix};
+
+use crate::gfx::{Pt, Rect, Rgb, mix};
 use crate::model::{COLORS, CardKind, Item, Roadmap};
-use crate::skin::{self, bar_h};
+
+use super::gfx::{Gfx, Pictures};
+use super::{skin, wheel, win};
+use crate::look::*;
 use crate::space::{self, Handle};
 use crate::store::Store;
 use crate::text::{Style, label};
-use crate::theme::{Face, Palette, Shape, Theme, face};
-use crate::{images, progress, wheel, win};
+use crate::theme::{Palette, Shape, Theme, face};
+use crate::{images, progress, script};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -25,14 +29,6 @@ use windows_reactor::*;
 const TITLE: &str = "Card title";
 const BODY: &str = "Card text";
 const NAME: &str = "Name";
-const SPOT_W: f64 = 400.0;
-/// The buttons over the canvas are this big; those of the tools, this.
-const BTN: f64 = 36.0;
-const TOOL: f64 = 44.0;
-/// The lists that open from the top.
-const MAPS_W: f64 = 320.0;
-const TILE_W: f64 = 158.0;
-const TILE_H: f64 = 126.0;
 /// Room Windows' own buttons take at the top right.
 const CAPTION_W: f64 = 146.0;
 
@@ -168,7 +164,6 @@ impl Component for Ui {
             origin: Rc::default(),
         };
         let _ = c.run_window(|h| Msg::Window(h.as_raw() as isize));
-        let script = std::env::var("ROADMAP_SCRIPT").unwrap_or_default();
         Ui {
             canvas: canvas(&l),
             l,
@@ -183,11 +178,7 @@ impl Component for Ui {
             toast: None,
             tip: None,
             tasks: vec![],
-            script: script
-                .split(';')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
+            script: script::steps(),
             script_timer: None,
         }
     }
@@ -345,7 +336,13 @@ impl Component for Ui {
                     };
                     a.editor.is_some() || a.spot.is_some()
                 };
-                match shortcut(&k, typing) {
+                let m = k.modifiers;
+                let (ctrl, shift, alt) = (
+                    m.contains(InputModifiers::CONTROL),
+                    m.contains(InputModifiers::SHIFT),
+                    m.contains(InputModifiers::ALT),
+                );
+                match shortcut(k.key.0, ctrl, shift, alt, typing) {
                     Some(cmd) => {
                         l.act(|a| a.run(cmd));
                         let _ = send.send(Msg::Refresh);
@@ -383,43 +380,6 @@ impl Drop for Ui {
         }
         a.store.save_settings();
     }
-}
-
-/// The app-wide shortcuts. While typing, the text box keeps the ones it has itself.
-fn shortcut(k: &KeyEventInfo, typing: bool) -> Option<Cmd> {
-    let m = k.modifiers;
-    let (ctrl, shift) = (
-        m.contains(InputModifiers::CONTROL),
-        m.contains(InputModifiers::SHIFT),
-    );
-    if k.key.0 == 0x78 {
-        return Some(Cmd::Show(Panel::Maps));
-    }
-    if !ctrl || m.contains(InputModifiers::ALT) {
-        return None;
-    }
-    let letter = char::from_u32(k.key.0).filter(char::is_ascii_alphanumeric);
-    Some(match (letter, shift) {
-        (Some('Z'), false) if !typing => Cmd::Undo,
-        (Some('Z'), true) | (Some('Y'), _) if !typing => Cmd::Redo,
-        (Some('N'), false) => Cmd::AddCard,
-        (Some('N'), true) => Cmd::NewRoadmap,
-        (Some('M'), true) => Cmd::AddTitle,
-        (Some('T'), true) => Cmd::Tidy,
-        (Some('K'), true) => Cmd::Show(Panel::Themes),
-        (Some('G'), false) => Cmd::Group,
-        (Some('G'), true) => Cmd::Ungroup,
-        (Some('E'), false) => Cmd::ExportMarkdown,
-        (Some('E'), true) => Cmd::ExportPicture,
-        (Some('0'), _) => Cmd::ZoomFit,
-        (Some('1'), _) => Cmd::ZoomReset,
-        _ => match k.key.0 {
-            0xBB | 0x6B => Cmd::ZoomIn,
-            0xBD | 0x6D => Cmd::ZoomOut,
-            0xBF => Cmd::Shortcuts,
-            _ => return None,
-        },
-    })
 }
 
 /// The canvas itself. It's made once: it draws whatever the app says now.
@@ -461,7 +421,7 @@ fn docked(t: Theme) -> bool {
 
 /// Text in the theme's font.
 fn txt(p: &Palette, s: impl AsRef<str>, size: f64) -> TextBlock {
-    let size = skin::size(p.theme, size);
+    let size = crate::look::size(p.theme, size);
     TextBlock::new()
         .text(s.as_ref())
         .font_family(skin::font(p.theme, false))
@@ -548,52 +508,10 @@ fn glyph(p: &Palette, g: &str, size: f64, on: bool) -> Button {
 /// A 16-pixel picture of a way of lining cards up: a guide, and two cards along it.
 fn align_icon(p: &Palette, how: &str) -> Canvas {
     let c = color(p.fg, 0.9);
-    let bars: [(f64, f64, f64, f64); 3] = match how {
-        "left" => [
-            (1.0, 0.0, 1.0, 16.0),
-            (4.0, 3.0, 11.0, 4.0),
-            (4.0, 9.0, 7.0, 4.0),
-        ],
-        "hcenter" => [
-            (7.5, 0.0, 1.0, 16.0),
-            (2.0, 3.0, 12.0, 4.0),
-            (4.0, 9.0, 8.0, 4.0),
-        ],
-        "right" => [
-            (14.0, 0.0, 1.0, 16.0),
-            (1.0, 3.0, 11.0, 4.0),
-            (5.0, 9.0, 7.0, 4.0),
-        ],
-        "top" => [
-            (0.0, 1.0, 16.0, 1.0),
-            (3.0, 4.0, 4.0, 11.0),
-            (9.0, 4.0, 4.0, 7.0),
-        ],
-        "vcenter" => [
-            (0.0, 7.5, 16.0, 1.0),
-            (3.0, 2.0, 4.0, 12.0),
-            (9.0, 4.0, 4.0, 8.0),
-        ],
-        "bottom" => [
-            (0.0, 14.0, 16.0, 1.0),
-            (3.0, 1.0, 4.0, 11.0),
-            (9.0, 5.0, 4.0, 7.0),
-        ],
-        "hspread" => [
-            (0.0, 2.0, 3.0, 12.0),
-            (6.5, 2.0, 3.0, 12.0),
-            (13.0, 2.0, 3.0, 12.0),
-        ],
-        _ => [
-            (2.0, 0.0, 12.0, 3.0),
-            (2.0, 6.5, 12.0, 3.0),
-            (2.0, 13.0, 12.0, 3.0),
-        ],
-    };
     Canvas::new()
         .width(16.0)
         .height(16.0)
-        .children(bars.map(|(x, y, w, h)| {
+        .children(align_bars(how).map(|(x, y, w, h)| {
             let r = Rectangle::new().fill(c).width(w).height(h);
             View::from(r.radius_x(0.5).radius_y(0.5).canvas_left(x).canvas_top(y))
         }))
@@ -678,15 +596,7 @@ impl Ui {
                     .pick_file()
                     .map(|f| Msg::Replace(id, f)),
                 Ask::Save { what, name } => {
-                    let (title, kind, ext) = match what {
-                        Export::Canvas => (
-                            "Export to Obsidian Canvas (choose a folder in your vault)",
-                            "Obsidian canvas",
-                            "canvas",
-                        ),
-                        Export::Markdown => ("Export as Markdown", "Markdown", "md"),
-                        Export::Picture => ("Export as Picture", "PNG picture", "png"),
-                    };
+                    let (title, kind, ext) = what.dialog();
                     dialog()
                         .set_title(title)
                         .set_file_name(name)
@@ -1908,152 +1818,13 @@ impl Ui {
         let Some(step) = self.script.get(n).cloned() else {
             return;
         };
-        let (what, rest) = step.split_once(':').unwrap_or((&step, ""));
-        let v: Vec<f64> = rest
-            .split(',')
-            .filter_map(|x| x.trim().parse().ok())
-            .collect();
-        let none = Mods::default();
-        self.l.act(|a| match (what, &v[..]) {
-            ("drag", [x, y, dx, dy]) => {
-                a.press((*x, *y), Press::Left, none);
-                a.motion((x + dx / 2.0, y + dy / 2.0));
-                a.motion((x + dx, y + dy));
-                a.release((x + dx, y + dy));
-            }
-            // Leaves the button down, to look at a drag halfway.
-            ("hold", [x, y, dx, dy]) => {
-                a.press((*x, *y), Press::Left, none);
-                a.motion((x + dx, y + dy));
-            }
-            ("point", [x, y]) => a.motion((*x, *y)),
-            ("right", [x, y]) => {
-                a.press((*x, *y), Press::Right, none);
-                a.release((*x, *y));
-            }
-            ("select", ns) => {
-                let ids = ns.iter().filter_map(|n| a.doc.items.get(*n as usize));
-                let ids = ids.map(|i| i.id.clone()).collect();
-                a.set_picked(ids);
-            }
-            ("key", [k]) => {
-                a.key(*k as u32, none);
-            }
-            ("row", [k]) => a.spot_run(*k as usize),
-            ("more", _) => {
-                a.more = if rest == "align" {
-                    BarMore::Align
-                } else {
-                    BarMore::Colors
-                };
-                a.refresh = true;
-            }
-            ("open", [k]) => {
-                let id = a.store.roadmaps.get(*k as usize).map(|r| r.id.clone());
-                if let Some(id) = id {
-                    a.open_roadmap(&id);
-                }
-            }
-            ("do", _) => {
-                let cmd = match rest {
-                    "edit" => Cmd::Edit,
-                    "rename" => Cmd::Rename,
-                    "group" => Cmd::Group,
-                    "undo" => Cmd::Undo,
-                    "tidy" => Cmd::Tidy,
-                    "fit" => Cmd::ZoomFit,
-                    "new" => Cmd::NewRoadmap,
-                    "delete" => Cmd::Delete,
-                    "delete-roadmap" => Cmd::DeleteRoadmap(a.doc.id.clone()),
-                    "shortcuts" => Cmd::Shortcuts,
-                    "about" => Cmd::About,
-                    "maps" => Cmd::Show(Panel::Maps),
-                    "themes" => Cmd::Show(Panel::Themes),
-                    "cut-tool" => Cmd::SetTool(Tool::Cut),
-                    _ => return println!("no such command: {rest}"),
-                };
-                a.run(cmd);
-            }
-            ("body", _) if a.editor.as_ref().is_some_and(|e| e.kind != CardKind::Title) => {
-                a.asks.push(Ask::FocusBody)
-            }
-            ("theme", _) => a.run(Cmd::SetTheme(Theme::of(rest))),
-            ("close", _) => {}
-            _ => println!("no such step: {step}"),
-        });
-        {
-            let a = self.l.app.borrow();
-            let d = &a.doc;
-            println!(
-                "{step} -> {} cards, {} wires, {} groups, picked {:?}, zoom {:.2}",
-                d.items.len(),
-                d.links().len(),
-                d.groups.len(),
-                a.picked(),
-                a.cam.zoom
-            );
-        }
-        if what == "close" {
+        self.l.act(|a| script::step(a, &step));
+        if step == "close" {
             let _ = c.close_window();
         } else {
             self.script_timer = Some(c.set_timeout(Duration::from_millis(500), Msg::Script(n + 1)));
         }
     }
-}
-
-const ADD_W: f64 = 122.0;
-const ZOOM_W: f64 = 190.0;
-/// Sketchbook's tools, and how wide a window has to be to have them at the top.
-const SKETCH_W: f64 = 8.0 * 40.0 + 7.0 * 2.0 + 10.0;
-const SKETCH_WIDE: f64 = 900.0;
-
-/// How wide Bold blocks' "Add card" is in a canvas `w` wide.
-fn bold_add(w: f64) -> f64 {
-    if w < 720.0 { 46.0 } else { ADD_W + 20.0 }
-}
-
-/// How big Studio's tools are in a canvas `h` high.
-fn studio_tool(h: f64) -> f64 {
-    if h < 540.0 { BTN } else { TOOL }
-}
-
-/// Where the tools are over the canvas, in themes that have them there.
-fn rail_rect(t: Theme, w: f64, h: f64) -> Option<Rect> {
-    match t {
-        Theme::Studio => {
-            let k = studio_tool(h);
-            // Seven buttons, a line with room around it, and the spaces between.
-            let tall = 7.0 * k + 7.0 + 7.0 * 2.0 + 14.0;
-            let top = ((h - tall) / 2.0).max(Theme::Studio.insets()[1] + 2.0);
-            Some(Rect::new(16.0, top.round(), k + 14.0, tall))
-        }
-        Theme::Bold => Some(Rect::new(
-            16.0,
-            h - 68.0,
-            bold_add(w) + 6.0 * 46.0 + 6.0,
-            52.0,
-        )),
-        Theme::Sketch if w < SKETCH_WIDE => Some(Rect::new(16.0, h - 64.0, SKETCH_W, 50.0)),
-        _ => None,
-    }
-}
-
-/// The roadmaps, the open one as it is now.
-fn maps(a: &App) -> Vec<&Roadmap> {
-    let all = a.store.roadmaps.iter();
-    all.map(|r| if r.id == a.doc.id { &a.doc } else { r })
-        .collect()
-}
-
-/// The menu of one of the roadmaps.
-fn map_menu(id: &str) -> [Row; 4] {
-    let id = || id.to_string();
-    [
-        Row::Do("Rename…".into(), Cmd::RenameRoadmap(id())),
-        Row::Do("Duplicate".into(), Cmd::DuplicateRoadmap(id())),
-        Row::Line,
-        Row::Do("Delete…".into(), Cmd::DeleteRoadmap(id())),
-    ]
 }
 
 /// A small bar with `part` of it filled in.
@@ -2172,61 +1943,13 @@ fn swatch(p: &Palette, c: Rgb, on: bool) -> Ellipse {
     }
 }
 
-/// The colour under the text being edited.
-fn editor_fill(f: &Face, e: &Editor) -> Rgb {
-    match f.shape {
-        Shape::Node(head) if !e.in_body && e.kind == CardKind::Description => head,
-        _ => f.fill,
-    }
-}
-
 fn l_typed(l: &Link, body: bool, s: &str) {
     l.act(|a| a.typed(body, s));
 }
 
 fn shortcut_list(p: &Palette) -> View {
-    const LIST: [(&str, &[(&str, &str)]); 3] = [
-        (
-            "Cards",
-            &[
-                ("Add a card", "Space"),
-                ("Add a connected card", "Shift+N"),
-                ("Edit the selected card", "Enter"),
-                ("Finish editing", "Esc"),
-                ("Rename", "F2"),
-                ("Move the selected cards", "Arrow keys"),
-                ("Copy, cut, paste", "Ctrl+C, X, V"),
-                ("Duplicate", "Ctrl+D"),
-                ("Lock in place", "Ctrl+L"),
-                ("Group, ungroup", "Ctrl+G, Ctrl+Shift+G"),
-                ("Select all", "Ctrl+A"),
-                ("Delete", "Del"),
-                ("Tidy up", "Ctrl+Shift+T"),
-            ],
-        ),
-        (
-            "View",
-            &[
-                ("Select, look around, cut", "V, H, C"),
-                ("Zoom in, zoom out", "Ctrl++, Ctrl+-"),
-                ("Zoom to fit, to 100%", "Ctrl+0, Ctrl+1"),
-                ("Zoom to the selection", "F"),
-                ("Show the roadmaps", "F9"),
-                ("Change the theme", "Ctrl+Shift+K"),
-            ],
-        ),
-        (
-            "Roadmap",
-            &[
-                ("New roadmap", "Ctrl+Shift+N"),
-                ("Undo, redo", "Ctrl+Z, Ctrl+Y"),
-                ("Export as Markdown", "Ctrl+E"),
-                ("Export as picture", "Ctrl+Shift+E"),
-            ],
-        ),
-    ];
     let mut rows: Vec<View> = vec![];
-    for (section, items) in LIST {
+    for (section, items) in SHORTCUTS {
         rows.push(
             strong(p, section, 14.0)
                 .margin(Thickness::new(0.0, 10.0, 0.0, 4.0))

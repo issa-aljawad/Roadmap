@@ -1,5 +1,5 @@
-//! Saving: one JSON file per roadmap and a settings file, in %APPDATA%\Roadmap
-//! (or ROADMAP_DATA_DIR).
+//! Saving: one JSON file per roadmap and a settings file, in the system's folder for apps'
+//! data (or ROADMAP_DATA_DIR).
 
 use crate::model::Roadmap;
 use serde::{Deserialize, Serialize};
@@ -62,15 +62,26 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
+/// Where the app keeps its things: `%APPDATA%\Roadmap` on Windows,
+/// `~/Library/Application Support/Roadmap` on a Mac, and `~/.local/share/roadmap` on Linux.
+fn usual_dir() -> PathBuf {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let home = |to: &str| var("HOME").map(|h| h.join(to));
+    let (base, name) = if cfg!(windows) {
+        (var("APPDATA"), "Roadmap")
+    } else if cfg!(target_os = "macos") {
+        (home("Library/Application Support"), "Roadmap")
+    } else {
+        let set = var("XDG_DATA_HOME").filter(|p| p.is_absolute());
+        (set.or_else(|| home(".local/share")), "roadmap")
+    };
+    base.unwrap_or_else(std::env::temp_dir).join(name)
+}
+
 impl Store {
     pub fn open() -> Store {
         let dir = std::env::var_os("ROADMAP_DATA_DIR").map(PathBuf::from);
-        Store::open_in(dir.unwrap_or_else(|| {
-            std::env::var_os("APPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join("Roadmap")
-        }))
+        Store::open_in(dir.unwrap_or_else(usual_dir))
     }
 
     pub fn open_in(dir: PathBuf) -> Store {

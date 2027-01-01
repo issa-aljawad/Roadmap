@@ -1,8 +1,8 @@
 //! The mouse wheel and touchpad scrolling, which WinUI for Rust doesn't pass on: read
 //! from the window's input directly.
 
+use super::island::{ContentIsland, InputPointerSource};
 use crate::gfx::Pt;
-use crate::island::{ContentIsland, InputPointerSource};
 use std::cell::RefCell;
 
 /// The wheel turned: where (in the window), how far (120 is a notch), and how.

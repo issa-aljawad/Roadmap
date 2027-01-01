@@ -1,6 +1,6 @@
-//! Text on cards: how it wraps and how tall it is, measured with DirectWrite (so Arabic,
-//! emoji and wide letters get the room they need), the bit of Markdown descriptions can
-//! use, and drawing it.
+//! Text on cards: how it wraps and how tall it is (measured, so Arabic, emoji and wide
+//! letters get the room they need), the bit of Markdown descriptions can use, and drawing
+//! it. Laying a paragraph out is up to DirectWrite on Windows, and to Skia elsewhere.
 //!
 //! Text is always laid out at its size at 100% and scaled when drawn, so a card's lines
 //! break in the same places at every zoom. Each paragraph is laid out by itself, in its
@@ -12,13 +12,26 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-use windows_text::{
-    FontCollection, FontStyle, FontWeight, TextFormat, TextLayout, Trimming, WordWrapping,
-    WritingMode,
-};
 
-/// The themes' fonts come in two weights: this one, for titles, and the plain one.
-const BOLD: FontWeight = FontWeight(700);
+#[cfg(not(winui))]
+use crate::skia::layout::Layout;
+#[cfg(winui)]
+use crate::winui::layout::Layout;
+
+/// How a paragraph is laid out.
+#[derive(Clone, Copy, Debug)]
+pub struct How {
+    pub size: f64,
+    /// In the theme's heavier font, for titles.
+    pub strong: bool,
+    /// How big `code` in it is.
+    pub code: f64,
+    pub w: f64,
+    /// On one line that ends in "…" when it's wider than `w`, rather than wrapped.
+    pub cut: bool,
+    /// Written from right to left.
+    pub rtl: bool,
+}
 
 /// What a piece of text is on its card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,29 +53,6 @@ impl Style {
     pub fn size_for(self, rtl: bool) -> f64 {
         Theme::now().size_for(self.size(), rtl)
     }
-
-    fn format(self, rtl: bool) -> TextFormat {
-        format(self.size_for(rtl), self != Style::Body)
-    }
-}
-
-/// The theme's font at `size`.
-fn format(size: f64, strong: bool) -> TextFormat {
-    thread_local! {
-        static FONTS: RefCell<HashMap<Theme, Option<FontCollection>>> = RefCell::default();
-    }
-    let t = Theme::now();
-    let fonts = FONTS.with(|f| {
-        f.borrow_mut()
-            .entry(t)
-            .or_insert_with(|| FontCollection::from_data(t.font_files()).ok())
-            .clone()
-    });
-    let f = match &fonts {
-        Some(fonts) => TextFormat::new(t.font(), size as f32).with_collection(fonts),
-        None => TextFormat::new("Segoe UI", size as f32),
-    };
-    if strong { f.with_weight(BOLD) } else { f }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +72,7 @@ pub struct Rich {
 }
 
 impl Rich {
-    fn plain(s: &str) -> Rich {
+    pub fn plain(s: &str) -> Rich {
         Rich {
             text: s.to_string(),
             marks: vec![],
@@ -238,52 +228,25 @@ pub fn rtl(s: &str) -> bool {
         .is_some_and(|c| matches!(c as u32, 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff))
 }
 
-fn code_font() -> &'static str {
-    thread_local! {
-        static FONT: &'static str = {
-            let fonts = FontCollection::system();
-            let has = |f: &str| fonts.find(f, FontWeight(400), FontStyle::Normal).is_some();
-            if has("Cascadia Mono") { "Cascadia Mono" } else { "Consolas" }
-        };
-    }
-    FONT.with(|f| *f)
-}
-
 /// One paragraph of `r` (with no line breaks in it), wrapped to `w`; or when `cut`, on one
 /// line that ends in "…".
-fn lay(style: Style, r: &Rich, w: f64, cut: bool, rtl: bool) -> TextLayout {
-    let mut f = style.format(rtl);
-    if rtl {
-        f = f.with_writing_mode(WritingMode::HorizontalRightToLeft);
-    }
-    if cut {
-        f = f
-            .with_word_wrapping(WordWrapping::NoWrap)
-            .with_trimming(Trimming::Character);
-    }
-    let mut l = TextLayout::new(&r.text, &f, w.max(1.0) as f32, 1e5);
-    for &(from, to, mark) in &r.marks {
-        match mark {
-            Mark::Bold => l.set_font_weight(from..to, BOLD),
-            Mark::Italic => l.set_font_style(from..to, FontStyle::Italic),
-            Mark::Code => {
-                l.set_font_collection(from..to, &FontCollection::system());
-                l.set_font_family(from..to, code_font());
-                // As big beside the theme's letters as it should be.
-                l.set_font_size(
-                    from..to,
-                    (style.size() / Theme::now().scale() * 0.94) as f32,
-                );
-            }
-            Mark::Strike => l.set_strikethrough(from..to, true),
-            Mark::Link => l.set_underline(from..to, true),
-        }
-    }
-    l
+fn lay(style: Style, r: &Rich, w: f64, cut: bool, rtl: bool) -> Layout {
+    Layout::new(
+        r,
+        &How {
+            size: style.size_for(rtl),
+            strong: style != Style::Body,
+            // As big beside the theme's letters as it should be.
+            code: style.size() / Theme::now().scale() * 0.94,
+            w,
+            cut,
+            rtl,
+        },
+    )
 }
 
 struct Paragraph {
-    layout: TextLayout,
+    layout: Layout,
     top: f64,
     /// Where it starts in the text shown (bytes).
     start: usize,
@@ -358,9 +321,9 @@ pub fn lines(style: Style, s: &str, w: f64) -> Rc<Lines> {
                 let len = p.len();
                 let layout = lay(style, &out.rich.slice(start, start + len), w, false, rtl(p));
                 let first_line = out.bottoms.len();
-                for m in layout.line_metrics() {
-                    out.starts.push(start + m.text_range.start);
-                    out.bottoms.push(top + m.bounds.bottom as f64);
+                for (from, bottom) in layout.lines() {
+                    out.starts.push(start + from);
+                    out.bottoms.push(top + bottom);
                 }
                 out.paragraphs.push(Paragraph {
                     layout,
@@ -393,7 +356,7 @@ pub fn paint(
 ) {
     let all = lines(style, s, w);
     let n = n.min(all.count());
-    let show = |l: &TextLayout, top: f64| g.text(l, (x, y + top * zoom), zoom, c, a);
+    let show = |l: &Layout, top: f64| g.text(l, (x, y + top * zoom), zoom, c, a);
     for p in all.paragraphs.iter().filter(|p| p.first_line < n) {
         let cut = p.first_line + p.lines > n || (p.first_line + p.lines == n && n < all.count());
         if !cut {
@@ -417,7 +380,7 @@ pub fn paint(
 
 /// A short piece of text on one line (a button's, a pill's), and its size.
 pub struct Label {
-    layout: TextLayout,
+    layout: Layout,
     pub w: f64,
     pub h: f64,
 }
@@ -440,16 +403,19 @@ pub fn label(s: &str, size: f64, strong: bool, max: Option<f64>) -> Rc<Label> {
     ));
     LABELS.with(|c| {
         remember(c, key, || {
-            let f = format(size, strong)
-                .with_word_wrapping(WordWrapping::NoWrap)
-                .with_trimming(Trimming::Character);
-            let layout = TextLayout::new(s, &f, max.unwrap_or(1e5).max(1.0) as f32, 1e5);
-            let m = layout.metrics();
-            Rc::new(Label {
-                w: m.width as f64,
-                h: m.height as f64,
-                layout,
-            })
+            let layout = Layout::new(
+                &Rich::plain(s),
+                &How {
+                    size,
+                    strong,
+                    code: size,
+                    w: max.unwrap_or(1e5),
+                    cut: true,
+                    rtl: false,
+                },
+            );
+            let (w, h) = layout.size();
+            Rc::new(Label { layout, w, h })
         })
     })
 }

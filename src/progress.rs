@@ -64,7 +64,12 @@ pub fn plan(r: &Roadmap) -> Plan {
     let before: Vec<Vec<usize>> = r
         .items
         .iter()
-        .map(|it| it.after.iter().filter_map(|a| index.get(a.as_str()).copied()).collect())
+        .map(|it| {
+            it.after
+                .iter()
+                .filter_map(|a| index.get(a.as_str()).copied())
+                .collect()
+        })
         .collect();
     let mut after: Vec<Vec<usize>> = vec![vec![]; n];
     for (i, b) in before.iter().enumerate() {
@@ -110,7 +115,12 @@ pub fn plan(r: &Roadmap) -> Plan {
     }
 
     // Whether what comes after card i may start.
-    fn clear(i: usize, cards: &[Progress], before: &[Vec<usize>], memo: &mut [Option<bool>]) -> bool {
+    fn clear(
+        i: usize,
+        cards: &[Progress],
+        before: &[Vec<usize>],
+        memo: &mut [Option<bool>],
+    ) -> bool {
         if cards[i].step {
             return cards[i].done;
         }
@@ -129,7 +139,9 @@ pub fn plan(r: &Roadmap) -> Plan {
         let next = linked
             && cards[i].step
             && !cards[i].done
-            && before[i].iter().all(|&b| clear(b, &cards, &before, &mut memo));
+            && before[i]
+                .iter()
+                .all(|&b| clear(b, &cards, &before, &mut memo));
         cards[i].next = next;
     }
     Plan {
@@ -156,7 +168,11 @@ mod tests {
                     c if c.is_uppercase() => CardKind::Title,
                     _ => CardKind::Description,
                 },
-                status: if done.contains(c) { Status::Done } else { Status::Planned },
+                status: if done.contains(c) {
+                    Status::Done
+                } else {
+                    Status::Planned
+                },
                 ..Default::default()
             });
         }
@@ -168,7 +184,12 @@ mod tests {
     }
 
     fn next(r: &Roadmap, p: &Plan) -> String {
-        r.items.iter().zip(&p.cards).filter(|(_, c)| c.next).map(|(i, _)| i.id.as_str()).collect()
+        r.items
+            .iter()
+            .zip(&p.cards)
+            .filter(|(_, c)| c.next)
+            .map(|(i, _)| i.id.as_str())
+            .collect()
     }
 
     #[test]

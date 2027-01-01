@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Roadmap
+GenericName=Roadmap builder
+Comment=Map out any project as cards and connections
+Exec=roadmap
+Icon=roadmap
+Terminal=false
+Categories=Office;ProjectManagement;
+Keywords=plan;project;cards;canvas;roadmap;
+StartupWMClass=roadmap
+StartupNotify=true

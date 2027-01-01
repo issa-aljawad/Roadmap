@@ -3,7 +3,20 @@
 // Also puts the themes' fonts next to roadmap.exe, where its buttons and menus read them
 // (the canvas has them built in).
 
+//
+// On other systems there's nothing to add: fonts and icon are all built in.
+
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(winui)");
+    println!("cargo:rerun-if-changed=build.rs");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
+    if windows && std::env::var_os("CARGO_FEATURE_PORTABLE").is_none() {
+        println!("cargo:rustc-cfg=winui");
+        beside_exe();
+    }
+}
+
+fn beside_exe() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     // OUT_DIR is somewhere under target/<profile>/build.

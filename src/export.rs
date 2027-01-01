@@ -2,7 +2,7 @@
 //! the open JSON Canvas format, jsoncanvas.org), Markdown (the cards in order, plus a Mermaid flowchart of how
 //! they connect, which Obsidian, GitHub and many editors draw), and a PNG of the space.
 
-use crate::gfx::{Gfx, Pictures};
+use crate::gfx::draw_to_pixels;
 use crate::model::{self, CardKind, Item, Roadmap};
 use crate::progress;
 use crate::space::{self, Camera, Sel};
@@ -11,7 +11,6 @@ use crate::theme::Palette;
 use serde_json::json;
 use std::fmt::Write;
 use std::path::Path;
-use windows_canvas::GpuDevice;
 
 /// Text for inside a Mermaid node label.
 fn mermaid_text(s: &str) -> String {
@@ -266,17 +265,7 @@ pub fn png(r: &Roadmap, pal: Palette, path: &std::path::Path) -> Result<(), Stri
         minimap: false,
         map_held: false,
     };
-    let say = |e: windows_core::Error| e.message().to_string();
-    let device = GpuDevice::new_or_warp().map_err(say)?;
-    let target = device.create_render_target(w, h).map_err(say)?;
-    let pictures = Pictures::default();
-    target
-        .draw(|s| {
-            space_draw::paint(&Gfx::new(s, &device, &pictures)?, &scene);
-            Ok(())
-        })
-        .map_err(say)?;
-    let mut px = target.read_pixels().map_err(say)?;
+    let mut px = draw_to_pixels(w, h, |g| space_draw::paint(g, &scene))?;
     // Blue and red the other way round, for the PNG.
     for p in px.as_chunks_mut::<4>().0 {
         p.swap(0, 2);

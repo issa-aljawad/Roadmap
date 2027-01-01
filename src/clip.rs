@@ -21,36 +21,53 @@ fn fake() -> bool {
     cfg!(test) || std::env::var_os("ROADMAP_FAKE_CLIPBOARD").is_some()
 }
 
+/// Does something with the system's clipboard. It's kept open: on Linux, what's copied is
+/// only there for as long as the app that has it.
+fn with<T>(
+    f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>,
+) -> Result<T, arboard::Error> {
+    thread_local! {
+        static OPEN: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
+    }
+    if cfg!(windows) {
+        return f(&mut arboard::Clipboard::new()?);
+    }
+    OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        if o.is_none() {
+            *o = Some(arboard::Clipboard::new()?);
+        }
+        f(o.as_mut().expect("just opened"))
+    })
+}
+
 pub fn set_text(s: &str) -> Result<(), String> {
     if fake() {
         FAKE.with(|f| *f.borrow_mut() = s.to_string());
         return Ok(());
     }
-    arboard::Clipboard::new()
-        .and_then(|mut c| c.set_text(s))
-        .map_err(|e| e.to_string())
+    with(|c| c.set_text(s)).map_err(|e| e.to_string())
 }
 
 pub fn get() -> Clip {
     if fake() {
         return Clip::Text(FAKE.with(|f| f.borrow().clone()));
     }
-    let Ok(mut c) = arboard::Clipboard::new() else {
-        return Clip::Nothing;
-    };
-    if let Ok(files) = c.get().file_list()
-        && !files.is_empty()
-    {
-        return Clip::Files(files);
-    }
-    // Text first when there is any: Office copies a picture of its text along with it.
-    if let Ok(t) = c.get_text()
-        && !t.trim().is_empty()
-    {
-        return Clip::Text(t);
-    }
-    match c.get_image() {
-        Ok(i) => Clip::Picture(i.width as u32, i.height as u32, i.bytes.into_owned()),
-        Err(_) => Clip::Nothing,
-    }
+    with(|c| {
+        if let Ok(files) = c.get().file_list()
+            && !files.is_empty()
+        {
+            return Ok(Clip::Files(files));
+        }
+        // Text first when there is any: Office copies a picture of its text along with it.
+        if let Ok(t) = c.get_text()
+            && !t.trim().is_empty()
+        {
+            return Ok(Clip::Text(t));
+        }
+        let i = c.get_image()?;
+        let (w, h) = (i.width as u32, i.height as u32);
+        Ok(Clip::Picture(w, h, i.bytes.into_owned()))
+    })
+    .unwrap_or(Clip::Nothing)
 }

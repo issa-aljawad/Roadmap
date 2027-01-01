@@ -4,9 +4,10 @@
 //! A control takes its style when it first appears, so what's on screen is made again
 //! after a change of theme.
 
+use super::xaml;
 use crate::gfx::{Rgb, mix};
+use crate::look::{bar_h, pick, size};
 use crate::theme::{Palette, Theme};
-use crate::xaml;
 use std::cell::RefCell;
 use std::fmt::Write;
 
@@ -144,11 +145,6 @@ AutomationProperties.AccessibilityView='Raw'/>\
         over = b.over,
         down = b.down,
     );
-}
-
-/// Small text's size in this theme.
-pub fn size(t: Theme, at: f64) -> f64 {
-    (at * t.scale()).round()
 }
 
 /// The styles of everything but text boxes.
@@ -353,24 +349,6 @@ fn controls(p: &Palette) -> String {
         r = p.btn_radius.min(6.0),
     );
     out
-}
-
-/// How tall the strip at the top of the window is.
-pub fn bar_h(t: Theme) -> f64 {
-    match t {
-        Theme::Studio => 64.0,
-        Theme::Nodes => 48.0,
-        Theme::Sketch => 72.0,
-        Theme::Bold => 56.0,
-    }
-}
-
-/// What selected text is on. Windows draws the text white, and none of this if it's clear.
-fn pick(p: &Palette) -> Rgb {
-    match p.theme {
-        Theme::Studio | Theme::Nodes => (0.18, 0.41, 0.82),
-        Theme::Sketch | Theme::Bold => p.select,
-    }
 }
 
 fn text_box(p: &Palette, b: Box) -> String {

@@ -1,0 +1,73 @@
+# Builds the Linux and Mac packages, and tries them out. By hand (Actions, Packages, Run
+# workflow), as minutes on a private repository are limited and a Mac's count ten times.
+name: Packages
+on:
+  push:
+    branches: [mac-linux]
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: Linux (.tar.gz)
+        type: boolean
+        default: true
+      mac:
+        description: macOS (.dmg)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: inputs.linux || contains(github.event.head_commit.message, '[linux]')
+    # An older one, so the app runs on older systems too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libfontconfig-dev libfreetype-dev xvfb openbox xdotool imagemagick x11-utils desktop-file-utils libxkbcommon-x11-0 fonts-noto-core
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: linux-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --release --locked -p roadmap
+      - run: installer/linux/build.sh
+      - name: Install it and try it
+        run: xvfb-run -s "-screen 0 1440x900x24" installer/linux/try.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: |
+            dist/*.tar.gz
+            shots/
+  mac:
+    if: inputs.mac || contains(github.event.head_commit.message, '[mac]')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: mac-${{ hashFiles('Cargo.lock') }}
+      - run: installer/mac/build.sh
+      - run: cargo test --release --locked -p roadmap --target aarch64-apple-darwin
+      - name: Open it and try it
+        run: installer/mac/try.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac
+          path: |
+            dist/*.dmg
+            shots/

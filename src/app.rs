@@ -283,6 +283,21 @@ pub enum Export {
     Picture,
 }
 
+impl Export {
+    /// What its dialog says: the title, the kind of file, and its ending.
+    pub fn dialog(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Export::Canvas => (
+                "Export to Obsidian Canvas (choose a folder in your vault)",
+                "Obsidian canvas",
+                "canvas",
+            ),
+            Export::Markdown => ("Export as Markdown", "Markdown", "md"),
+            Export::Picture => ("Export as Picture", "PNG picture", "png"),
+        }
+    }
+}
+
 /// Things only the window can do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {

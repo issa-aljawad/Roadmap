@@ -301,7 +301,11 @@ impl Roadmap {
         let used: Vec<String> = self.items.iter().filter_map(|i| i.group.clone()).collect();
         self.groups.retain(|g| used.contains(&g.id));
         for it in &mut self.items {
-            if it.group.as_ref().is_some_and(|g| !self.groups.iter().any(|x| x.id == *g)) {
+            if it
+                .group
+                .as_ref()
+                .is_some_and(|g| !self.groups.iter().any(|x| x.id == *g))
+            {
                 it.group = None;
             }
         }
@@ -506,9 +510,14 @@ mod tests {
                 "status":"in-progress","progress":40,"kind":"title","pos":[1.0,2.5]}],
             "view":{"pxPerDay":14.0,"origin":20780.5}}"#;
         let r: Roadmap = serde_json::from_str(old).unwrap();
-        assert_eq!((r.items[0].title.as_str(), r.items[0].status), ("A", Status::InProgress));
-        let (old, new): (Value, Value) =
-            (serde_json::from_str(old).unwrap(), serde_json::to_value(&r).unwrap());
+        assert_eq!(
+            (r.items[0].title.as_str(), r.items[0].status),
+            ("A", Status::InProgress)
+        );
+        let (old, new): (Value, Value) = (
+            serde_json::from_str(old).unwrap(),
+            serde_json::to_value(&r).unwrap(),
+        );
         for key in ["lanes", "view"] {
             assert_eq!(new[key], old[key]);
         }

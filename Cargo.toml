@@ -1,12 +1,21 @@
 [package]
 name = "roadmap"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Roadmap: a live, interactive roadmap builder for any project, with themes that change its whole look."
 authors = ["Issa Al Jawad"]
 publish = false
 
 [dependencies]
+fastrand = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "gif", "webp", "bmp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+arboard = "3.7"
+raw-window-handle = "0.6"
+rfd = { version = "0.15", default-features = false }
 # WinUI 3 from Rust, and Direct2D and DirectWrite for the canvas. These are previews whose
 # APIs still change between versions, so they're pinned.
 windows-reactor = "=0.101.0"
@@ -30,18 +39,32 @@ windows = { version = "=0.101.0", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-arboard = "3.7"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "gif", "webp", "bmp"] }
-raw-window-handle = "0.6"
-rfd = { version = "0.15", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-fastrand = "2"
+# What the version for macOS and Linux is made with, to try it on Windows.
+skia-safe = { version = "=0.159.0", features = ["textlayout"], optional = true }
+softbuffer = { version = "0.4", optional = true }
+unicode-segmentation = { version = "1", optional = true }
+winit = { version = "0.30", optional = true }
+
+# Drawing, text, and the window.
+[target.'cfg(not(windows))'.dependencies]
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+skia-safe = { version = "=0.159.0", features = ["textlayout"] }
+softbuffer = "0.4"
+unicode-segmentation = "1"
+winit = "0.30"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The same versions as winit's.
+objc2-app-kit = { version = "0.2", features = ["NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.2", features = ["NSGeometry"] }
 
 [features]
 # Puts WinUI itself beside the exe, so it runs on PCs without the Windows App Runtime. For
 # the installer (see `installer/`).
 self-contained = ["dep:windows-reactor-setup"]
+# On Windows, the window that macOS and Linux have: for trying it out.
+portable = ["dep:skia-safe", "dep:softbuffer", "dep:unicode-segmentation", "dep:winit"]
 
 [build-dependencies]
 winresource = "0.1"
