@@ -52,13 +52,15 @@ refresh
 
 echo "Roadmap is installed. Open it from the apps menu, or with $bin/roadmap"
 missing=$(ldd "$bin/roadmap" 2>/dev/null | sed -n 's/^[[:space:]]*\(.*\) => not found/\1/p')
-# The window system's keyboard library is only looked for when it starts.
+# The window system's own libraries are only looked for when it starts.
+need="libxkbcommon.so.0"
+[ -n "${WAYLAND_DISPLAY:-}" ] || need="$need libxkbcommon-x11.so.0 libX11-xcb.so.1 libXcursor.so.1 libXi.so.6"
 if command -v ldconfig >/dev/null 2>&1; then
-    for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0; do
+    for lib in $need; do
         ldconfig -p 2>/dev/null | grep -q "$lib" || missing="$missing $lib"
     done
 fi
 if [ -n "$missing" ]; then
     echo "It needs some libraries that seem to be missing:" $missing >&2
-    echo "On Ubuntu or Debian: sudo apt install libfontconfig1 libfreetype6 libxkbcommon0 libxkbcommon-x11-0" >&2
+    echo "On Ubuntu or Debian: sudo apt install libfontconfig1 libfreetype6 libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6" >&2
 fi

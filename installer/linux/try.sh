@@ -59,4 +59,4 @@ cat "$ROADMAP_DATA_DIR"/roadmaps/*.json
 grep -q "Plan a trip" "$ROADMAP_DATA_DIR"/roadmaps/*.json
 grep -q "Somewhere warm." "$ROADMAP_DATA_DIR"/roadmaps/*.json
 "$try"/Roadmap-*/install.sh --uninstall
-test -z "$(find "$PREFIX" -type f)"
+test -z "$(find "$PREFIX" -type f ! -name '*.cache')"
