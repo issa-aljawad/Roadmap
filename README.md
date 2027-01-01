@@ -6,8 +6,8 @@
 
 **Plan any project as a map: cards, arrows, and what to do next.**
 
-![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-6c9eff)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078d4)
+![Version 0.4.0](https://img.shields.io/badge/version-0.4.0-6c9eff)
+![Windows 11, macOS and Linux](https://img.shields.io/badge/Windows%2011-macOS%20%C2%B7%20Linux-0078d4)
 ![Made with Rust](https://img.shields.io/badge/made%20with-Rust-c96a3c)
 
 [**Download**](../../releases/latest) · [Features](#features) · [Themes](#four-themes) · [Using it](#using-it) · [Development](docs/DEVELOPMENT.md)
@@ -40,20 +40,28 @@ Each changes the whole look: colours, letters, cards, arrows and where the tools
 
 ## Download
 
-Get **`Roadmap-0.3.0-windows-x64-setup.exe`** from the [latest release](../../releases/latest) and open it. It installs for your user only, without admin rights, and everything it needs is included.
+Everything is in the [latest release](../../releases/latest).
 
-| | |
-| --- | --- |
-| **Needs** | Windows 11, 64-bit (x64) |
-| **Update** | Open a newer setup; it replaces the old version |
-| **Remove** | *Settings → Apps → Installed apps*. Your roadmaps stay |
+| | Get | Install it |
+| --- | --- | --- |
+| **Windows** 11, x64 | `Roadmap-0.4.0-windows-x64-setup.exe` | Open it. It installs for you only, without admin rights |
+| **macOS** 11 or newer, Apple silicon and Intel | `Roadmap-0.4.0-macos.dmg` | Open it and drag Roadmap into Applications |
+| **Linux**, x86-64 | `Roadmap-0.4.0-linux-x64.tar.gz` | Unpack it and run `./install.sh`. It adds Roadmap to your apps menu, without a password |
+
+To update, install the newer version the same way. To remove it: *Settings → Apps → Installed apps* on Windows, the Bin on a Mac, `./install.sh --uninstall` on Linux. Your roadmaps always stay.
 
 > [!NOTE]
-> The setup isn't signed with a paid certificate yet, so Windows may say it's from an unknown publisher. Choose **More info › Run anyway**.
+> Roadmap isn't signed with a paid certificate yet, so your system may warn you the first time.
+> - **Windows**: choose **More info › Run anyway**.
+> - **macOS**: try to open it once, then go to *System Settings → Privacy & Security* and choose **Open Anyway**.
 
-Roadmap is a Windows app for now. There are no macOS or Linux versions yet.
+Linux needs glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12 or Fedora 36. If a library is missing, `install.sh` says which one.
+
+On macOS and Linux, Roadmap doesn't work with screen readers yet, and Tab doesn't move between its buttons.
 
 ## Using it
+
+On a Mac, **⌘** takes the place of Ctrl.
 
 | Do | How |
 | --- | --- |
@@ -61,7 +69,7 @@ Roadmap is a Windows app for now. There are no macOS or Linux versions yet.
 | Edit a card | Double-click it (or select it and press Enter): type right on the card. Enter goes from the title to the text; Esc or clicking away finishes. F2 renames |
 | Connect cards | Drag from any of a card's four dots onto another card. Cards above and below each other are wired top to bottom, cards side by side across |
 | Add the next card | Click a card's dot (it turns into a **+**), drag from it into empty space, or Shift+N: Spotlight adds a card out that side, already connected |
-| Add a picture | Spotlight's **Image…** row (pick one or more files), paste a picture or a copied picture file (Ctrl+V), or drop picture files onto the canvas. PNG, JPEG, TIFF, GIF, WebP and BMP; each is copied into `%APPDATA%\Roadmap\images`, so moving the original doesn't break the card |
+| Add a picture | Spotlight's **Image…** row (pick one or more files), paste a picture or a copied picture file (Ctrl+V), or drop picture files onto the canvas. PNG, JPEG, TIFF, GIF, WebP and BMP; each is copied into Roadmap's own folder, so moving the original doesn't break the card |
 | Mark a step done | Click the ring at its top right (top left when it's written right to left); done cards get a green tick and are struck through |
 | See what's next | Steps whose earlier steps are all done say **Up next**. Turn it off in the zoom menu |
 | Group cards | Select them and press Ctrl+G (or the toolbar's button). Drag the group's name to move it all, double-click it to rename, click its arrow to fold it. Drag a card into or out of the frame to add or remove it; Ctrl+Shift+G takes the selected cards out |
@@ -92,7 +100,7 @@ Copied cards paste into any roadmap with the wires between them; pasting plain t
 
 **Roadmaps** are in the list (F9). Its **⋯** renames, duplicates or deletes one; the main menu does the same for the open one. Deleting asks first. Deleting the last one leaves a new, empty roadmap.
 
-Roadmaps are kept in `%APPDATA%\Roadmap\roadmaps`, one readable JSON file each.
+Roadmaps are kept in one readable JSON file each, in `roadmaps` under `%APPDATA%\Roadmap` (Windows), `~/Library/Application Support/Roadmap` (macOS) or `~/.local/share/roadmap` (Linux).
 
 Changing the theme only changes how things look. Each theme has its own letters, so a card can be a little taller in one than in another; **Tidy up** (Ctrl+Shift+T) makes room if cards end up touching.
 
@@ -100,6 +108,6 @@ Changing the theme only changes how things look. Each theme has its own letters,
 
 ## Development
 
-Written in Rust: WinUI 3 for the window, Direct2D for the canvas. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has how to build it, how the code is laid out, and how to make the installer. Plans are in [IDEAS.md](IDEAS.md).
+Written in Rust: WinUI 3 and Direct2D on Windows, Skia on macOS and Linux. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has how to build it, how the code is laid out, and how to make the installer. Plans are in [IDEAS.md](IDEAS.md).
 
-The themes' fonts (Inter, IBM Plex Sans, Caveat and Archivo) are under the SIL Open Font License; the licences are in [data/fonts](data/fonts).
+The themes' fonts (Inter, IBM Plex Sans, Caveat and Archivo) are under the SIL Open Font License; the licences are in [data/fonts](data/fonts). On macOS and Linux the icons are from [Lucide](https://lucide.dev) ([licence](data/lucide-LICENSE.txt)).

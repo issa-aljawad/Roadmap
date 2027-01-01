@@ -31,7 +31,7 @@ Review of the code and README, 2026-11-30, updated 2027-01-02 for the themes (0.
 
 ## Later
 
-- [ ] **macOS and Linux.** The window, the drawing and the text measuring use Windows' own parts (WinUI, Direct2D, DirectWrite), so those would have to be written again with something that runs everywhere.
+- [ ] **Screen readers and Tab on macOS and Linux.** That version draws its own buttons, so it has to describe them to the system itself (with AccessKit).
 - [ ] **Folder sync with an Obsidian vault.** Watch a vault folder and keep a `.canvas` or `.md` file there up to date while editing.
 - [ ] **Several pages per roadmap.** Also from Spaces.
 - [ ] **Cheaper undo.** Each undo step stores a full copy of the roadmap (`src/app.rs`). Fine now, slow with large maps. Store only what changed.
