@@ -47,6 +47,12 @@ xdotool key ctrl+shift+k
 sleep 0.8
 import -window root shots/5-themes.png
 xdotool key Escape
+# Without the mouse, and as a screen reader has it.
+xdotool key Tab Tab Tab
+sleep 0.5
+import -window root shots/5-tab.png
+python3 installer/linux/read.py | tee shots/read.txt
+xdotool key Escape
 # Copying between apps, the window's own buttons, and closing.
 xdotool mousemove $((X + WIDTH - 70)) $((Y + 30)) click 1
 sleep 1

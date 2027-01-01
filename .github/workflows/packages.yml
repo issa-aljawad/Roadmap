@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -yq libfontconfig-dev libfreetype-dev xvfb openbox xdotool imagemagick x11-utils desktop-file-utils libxkbcommon-x11-0 fonts-noto-core
+          sudo apt-get install -yq libfontconfig-dev libfreetype-dev xvfb openbox xdotool imagemagick x11-utils desktop-file-utils libxkbcommon-x11-0 fonts-noto-core at-spi2-core python3-gi gir1.2-atspi-2.0 dbus-x11
       - uses: actions/cache@v4
         with:
           path: |
@@ -39,7 +39,7 @@ jobs:
       - run: cargo test --release --locked -p roadmap
       - run: installer/linux/build.sh
       - name: Install it and try it
-        run: xvfb-run -s "-screen 0 1440x900x24" installer/linux/try.sh
+        run: xvfb-run -s "-screen 0 1440x900x24" dbus-run-session installer/linux/try.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

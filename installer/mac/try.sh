@@ -36,7 +36,6 @@ sleep 1
 screencapture -x shots/3-card.png
 # The theme button, which is as high up as the window's own.
 "$try/act" point $app -75 25
-"$try/act" cmd 40 shift
 sleep 1
 screencapture -x shots/4-themes.png
 "$try/act" cmd 12

@@ -4,7 +4,7 @@
 
 use super::layout::Layout;
 use super::pen::{Act, Frame, Look, Menu, Pen, words};
-use super::ui::{Caps, Focus, Geo, Open, Ui, keys_shown, mac_like};
+use super::ui::{Caps, Focus, Geo, MORE_KEYS, Open, Ui, keys_shown, mac_like};
 use crate::app::{
     ALIGNS, App, Bar, BarMore, Cmd, Dialog, Editor, Panel, Row, Spot, Toast, Tool, shown_name,
 };
@@ -96,6 +96,7 @@ impl Ui {
                 Act::Do(Cmd::Show(Panel::Maps)),
                 "Roadmaps (F9)",
             );
+            d.named(&format!("{}, roadmaps", shown_name(&a.doc.name)));
             l.paint(d.g, (x + 10.0, mid - l.h / 2.0), p.fg, 1.0);
             d.icon("\u{E70D}", (x + l.w + 24.0, mid + 1.0), 12.0, p.quiet, 1.0);
         };
@@ -180,17 +181,17 @@ impl Ui {
     fn window_buttons(&self, d: &Pen, x: f64, h: f64) {
         let p = &d.p;
         let h = if p.theme == Theme::Bold { h - 3.0 } else { h };
-        let grow = if self.caps.maximized {
-            "\u{E923}"
+        let (grow, called) = if self.caps.maximized {
+            ("\u{E923}", "Restore")
         } else {
-            "\u{E922}"
+            ("\u{E922}", "Maximize")
         };
         let all = [
-            ("\u{E738}", Frame::Minimize, 14.0),
-            (grow, Frame::Maximize, 12.0),
-            ("\u{E8BB}", Frame::Close, 15.0),
+            ("\u{E738}", Frame::Minimize, 14.0, "Minimize"),
+            (grow, Frame::Maximize, 12.0, called),
+            ("\u{E8BB}", Frame::Close, 15.0, "Close"),
         ];
-        for (n, (name, f, size)) in all.into_iter().enumerate() {
+        for (n, (name, f, size, called)) in all.into_iter().enumerate() {
             let r = Rect::new(x + n as f64 * CAPTION, 0.0, CAPTION, h);
             let mut ink = p.fg;
             if d.hot == Some(r) {
@@ -206,6 +207,7 @@ impl Ui {
             }
             d.icon(name, (r.x + CAPTION / 2.0, h / 2.0), size, ink, 1.0);
             d.zone(&r, Act::Frame(f), "");
+            d.named(called);
         }
     }
 
@@ -256,6 +258,8 @@ impl Ui {
             let mid = if bold { (h - 3.0) / 2.0 } else { h / 2.0 };
             let strong = on || bold;
             let name = shown_name(&m.name);
+            d.named(name);
+            d.is_on(on);
             let tw = label(name, 14.0, strong, Some(170.0)).w;
             d.text(
                 name,
@@ -325,6 +329,8 @@ impl Ui {
                     Look::Flat
                 };
                 d.button(&r, look, Act::Map(id.clone()), "");
+                d.named(&format!("{name}, {}", plan.summary()));
+                d.is_on(*id == open);
                 let line = label(name, 14.0, true, Some(w - BTN - 32.0));
                 let small = label(&plan.summary(), 12.0, false, None);
                 let y = r.mid_y() - (line.h + 3.0 + small.h) / 2.0;
@@ -339,6 +345,7 @@ impl Ui {
                 let more = Act::Menu(Menu::Map(id.clone()));
                 let y = r.mid_y() - BTN / 2.0;
                 d.small(w - BTN - 4.0, y, "\u{E712}", 14.0, false, more, "");
+                d.named(&format!("More for {name}"));
             }
         });
         at
@@ -371,6 +378,8 @@ impl Ui {
                 Look::Flat
             };
             d.button(&r, look, Act::Do(Cmd::SetTheme(t)), "");
+            d.named(t.name());
+            d.is_on(on);
             theme_picture(d, t, (r.x + 8.0, r.y + 8.0));
             let mid = r.y + 8.0 + 84.0 + 6.0 + 11.0;
             d.centred(t.name(), 13.0, on, p.fg, r.x + TILE_W / 2.0, mid);
@@ -577,6 +586,8 @@ impl Ui {
                     Look::Flat
                 };
                 let ink = d.button(&b, look, Act::Spot(n), "");
+                let apart = if r.sub.is_empty() { "" } else { ", " };
+                d.named(&format!("{}{apart}{}", r.title, r.sub));
                 d.icon(r.icon, (20.0, b.mid_y()), 16.0, ink, 1.0);
                 let keys = label(&keys_shown(r.keys), 12.0, false, None);
                 let room = w - 48.0 - keys.w - 24.0;
@@ -808,6 +819,7 @@ impl Ui {
         let r = Rect::new(at, y, w, BTN);
         d.button(&r, Look::Flat, Act::Menu(Menu::View), "");
         let zoom = format!("{:.0}%", self.app.cam.zoom * 100.0);
+        d.named(&format!("Zoom, {zoom}"));
         d.centred(&zoom, 13.0, false, p.fg, at + w / 2.0, r.mid_y());
         let x = at + w + 2.0;
         b(x, "\u{E710}", "Zoom in (Ctrl++)", Cmd::ZoomIn);
@@ -828,7 +840,8 @@ impl Ui {
         let pad = 24.0 + p.edge_w;
         let about = "An interactive space for mapping out any project.";
         let version = format!("Version {} · Issa Al Jawad", env!("CARGO_PKG_VERSION"));
-        let rows = SHORTCUTS.iter().map(|s| 34.0 + s.1.len() as f64 * 26.0);
+        let keys = || SHORTCUTS.iter().chain([&MORE_KEYS]);
+        let rows = keys().map(|s| 34.0 + s.1.len() as f64 * 26.0);
         let list_h: f64 = rows.sum();
         let (title, wide, text) = match &dialog {
             Dialog::Name { heading, .. } => (heading.to_string(), 340.0, None),
@@ -883,10 +896,10 @@ impl Ui {
                 let list = Rect::new(x, y, wide, inside);
                 self.list(d, "keys", &list, list_h, |d| {
                     let mut y = 0.0;
-                    for (section, items) in SHORTCUTS {
+                    for (section, items) in keys() {
                         d.text(section, 14.0, true, p.fg, 0.0, y + 20.0, None);
                         y += 34.0;
-                        for (what, keys) in items {
+                        for (what, keys) in *items {
                             d.text(what, 13.0, false, p.fg, 0.0, y + 13.0, None);
                             let l = label(&keys_shown(keys), 13.0, false, None);
                             let at = (wide - 16.0 - l.w, y + 13.0 - l.h / 2.0);
@@ -905,6 +918,7 @@ impl Ui {
             let r = Rect::new(x, y, half, 36.0);
             let look = if main { Look::Main } else { Look::Plain };
             let ink = d.button(&r, look, Act::Answer(yes), "");
+            d.named(name);
             d.centred(name, 14.0, false, ink, x + half / 2.0, r.mid_y());
         };
         let right = x + half + 8.0;
@@ -1048,6 +1062,7 @@ fn menu_rows(
         let mut whole = path.to_vec();
         whole.push(n);
         d.zone(&b, Act::Item(whole), "");
+        d.named(name);
         y += row_h;
     }
     open
@@ -1125,7 +1140,7 @@ impl TextBox<'_> {
             let (x, y, h) = l.caret(&s, i, self.how.w, self.how.rtl);
             let w = 1.5f64.max(z);
             let caret = Rect::new(at.0 + x * z - w / 2.0, at.1 + y * z, w, h * z);
-            if ui.blink && !marked {
+            if ui.blink && !marked && ui.on.is_none() {
                 d.g.fill_rect(&caret, self.ink, 1.0);
             }
             let (ox, oy) = d.off.get();
@@ -1188,6 +1203,9 @@ fn bar_view(a: &App, d: &Pen, b: &Bar, floats: &mut Vec<Rect>) {
     };
     let drawn = |r: Rect, on: bool, act: Act, tip: &str| {
         d.button(&r, if on { Look::On } else { Look::Flat }, act, tip);
+        if on {
+            d.is_on(true);
+        }
         (r.x + BTN / 2.0, r.mid_y())
     };
     let colors = Act::Bar(BarMore::Colors);
@@ -1252,6 +1270,7 @@ fn bar_view(a: &App, d: &Pen, b: &Bar, floats: &mut Vec<Rect>) {
             p.color(id)
         };
         let at = drawn(spot(n), false, Act::Do(Cmd::SetColor(id)), name);
+        d.is_on(b.color.as_deref() == Some(id));
         swatch(d, c, b.color.as_deref() == Some(id), at);
     }
 }
@@ -1310,6 +1329,7 @@ fn toast_view(d: &Pen, t: &Toast, w: f64, h: f64) {
     if t.undo {
         let b = Rect::new(x + wide + 10.0, r.mid_y() - 17.0, undo, 34.0);
         d.button(&b, Look::Plain, Act::Undo, "");
+        d.named("Undo");
         d.centred("Undo", 14.0, false, p.fg, b.x + undo / 2.0, b.mid_y());
     }
 }

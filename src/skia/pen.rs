@@ -57,9 +57,18 @@ pub enum Act {
 /// A place in the window that can be pressed.
 #[derive(Clone, Debug)]
 pub struct Zone {
+    /// As much of it as can be seen.
     pub r: Rect,
+    pub whole: Rect,
     pub act: Act,
     pub tip: String,
+    /// What it's called, and the keys that do the same.
+    pub name: String,
+    pub keys: String,
+    /// Is what it does in effect? None for what only does something.
+    pub on: Option<bool>,
+    /// It's in a list that can be scrolled.
+    pub listed: bool,
 }
 
 /// How a button looks when it's left alone.
@@ -110,7 +119,8 @@ impl Pen<'_> {
 
     /// Makes `r` do `act` when it's pressed.
     pub fn zone(&self, r: &Rect, act: Act, tip: &str) {
-        let mut r = self.in_window(r);
+        let whole = self.in_window(r);
+        let mut r = whole;
         if let Some(c) = self.cut.get() {
             let (x, y) = (r.x.max(c.x), r.y.max(c.y));
             r = Rect::new(
@@ -120,14 +130,39 @@ impl Pen<'_> {
                 r.bottom().min(c.bottom()) - y,
             );
             if r.w <= 0.0 || r.h <= 0.0 {
-                return;
+                // (Nothing's pointed at in a place without size.)
+                r = Rect::default();
             }
         }
+        // "Zoom in (Ctrl++)" is a name and its keys.
+        let (name, keys) = match tip.split_once(" (") {
+            Some((name, keys)) => (name, keys.strip_suffix(')').unwrap_or(keys)),
+            None => (tip, ""),
+        };
         self.zones.borrow_mut().push(Zone {
             r,
+            whole,
             act,
             tip: tip.to_string(),
+            name: name.to_string(),
+            keys: keys.to_string(),
+            on: None,
+            listed: self.cut.get().is_some(),
         });
+    }
+
+    /// Calls what was just drawn `name`, for those who can't see it.
+    pub fn named(&self, name: &str) {
+        if let Some(z) = self.zones.borrow_mut().last_mut() {
+            z.name = name.to_string();
+        }
+    }
+
+    /// Says whether what the button just drawn does is in effect.
+    pub fn is_on(&self, on: bool) {
+        if let Some(z) = self.zones.borrow_mut().last_mut() {
+            z.on = Some(on);
+        }
     }
 
     fn is_hot(&self, r: &Rect) -> bool {
@@ -241,7 +276,14 @@ impl Pen<'_> {
     /// A square button with an icon on it.
     pub fn tool(&self, r: &Rect, name: &str, size: f64, on: bool, act: Act, tip: &str) {
         let look = if on { Look::On } else { Look::Flat };
+        let state = matches!(
+            act,
+            Act::Do(Cmd::SetTool(_) | Cmd::ToggleDone | Cmd::ToggleLock | Cmd::Show(_))
+        );
         let ink = self.button(r, look, act, tip);
+        if state {
+            self.is_on(on);
+        }
         self.icon(name, (r.x + r.w / 2.0, r.mid_y()), size, ink, 1.0);
     }
 

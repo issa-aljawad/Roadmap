@@ -29,6 +29,10 @@ pub fn place_buttons(w: &Window, tall: f64) {
         let Some(strip) = close.superview().and_then(|v| v.superview()) else {
             return;
         };
+        let in_place = close.frame().origin.x == 16.0 && strip.frame().size.height == tall;
+        if in_place {
+            return;
+        }
         let mut f = strip.frame();
         f.size.height = tall;
         f.origin.y = window.frame().size.height - tall;

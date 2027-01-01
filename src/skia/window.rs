@@ -27,12 +27,21 @@ use winit::keyboard::{Key as Pressed, KeyCode, ModifiersState, NamedKey, Physica
 use winit::window::Icon;
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, WindowId};
 
-/// What was picked in one of the system's dialogs for files.
+/// What comes from outside the window; most of it, what was picked in one of the system's
+/// dialogs for files.
 #[derive(Debug)]
-enum Picked {
+enum Told {
+    /// From a screen reader.
+    Access(accesskit_winit::Event),
     Images(Vec<PathBuf>, Pt, Option<String>),
     Replace(String, PathBuf),
     Export(Export, PathBuf),
+}
+
+impl From<accesskit_winit::Event> for Told {
+    fn from(e: accesskit_winit::Event) -> Told {
+        Told::Access(e)
+    }
 }
 
 /// How near the window's edge it's resized from.
@@ -40,13 +49,14 @@ const EDGE: f64 = 5.0;
 
 struct Shown {
     w: Arc<Window>,
+    access: accesskit_winit::Adapter,
     surface: softbuffer::Surface<OwnedDisplayHandle, Arc<Window>>,
 }
 
 struct Main {
     ui: Ui,
     shown: Option<Shown>,
-    proxy: EventLoopProxy<Picked>,
+    proxy: EventLoopProxy<Told>,
     mods: ModifiersState,
     cursor: Option<CursorIcon>,
     title: String,
@@ -66,9 +76,7 @@ pub fn run() -> Result<(), String> {
         return trial::run(&size);
     }
     let say = |e: winit::error::EventLoopError| e.to_string();
-    let events = EventLoop::<Picked>::with_user_event()
-        .build()
-        .map_err(say)?;
+    let events = EventLoop::<Told>::with_user_event().build().map_err(say)?;
     let mut main = Main {
         ui: Ui::new(App::open(Store::open())),
         shown: None,
@@ -129,6 +137,9 @@ impl Main {
         let w = events
             .create_window(attributes(&self.ui))
             .map_err(|e| e.to_string())?;
+        // (Before it's shown, or screen readers miss it.)
+        let access =
+            accesskit_winit::Adapter::with_event_loop_proxy(events, &w, self.proxy.clone());
         // Where it was last time, when that's still on a screen.
         let s = &self.ui.app.store.settings;
         if let Some([x, y, wide, tall]) = s.placement.filter(|p| p[2] > 200 && p[3] > 200) {
@@ -147,9 +158,7 @@ impl Main {
         let say = |e: softbuffer::SoftBufferError| e.to_string();
         let context = softbuffer::Context::new(events.owned_display_handle()).map_err(say)?;
         let surface = softbuffer::Surface::new(&context, w.clone()).map_err(say)?;
-        #[cfg(target_os = "macos")]
-        super::mac::place_buttons(&w, bar_h(self.ui.app.pal.theme));
-        self.shown = Some(Shown { w, surface });
+        self.shown = Some(Shown { w, access, surface });
         self.draw()?;
         if let Some(s) = &self.shown {
             s.w.set_visible(true);
@@ -177,18 +186,15 @@ impl Main {
             maximized: s.w.is_maximized(),
             fullscreen: s.w.fullscreen().is_some(),
         };
-        // (The system puts them back whenever the window changes.)
-        #[cfg(target_os = "macos")]
-        if !self.ui.caps.fullscreen {
-            super::mac::place_buttons(&s.w, bar_h(self.ui.app.pal.theme));
-        }
         let k = s.w.scale_factor();
         let say = |e: softbuffer::SoftBufferError| e.to_string();
         s.surface.resize(w, h).map_err(say)?;
         let mut to = s.surface.buffer_mut().map_err(say)?;
         paint(&mut self.ui, &mut to, (size.width, size.height), k);
         s.w.pre_present_notify();
-        to.present().map_err(say)
+        to.present().map_err(say)?;
+        s.access.update_if_active(|| self.ui.tree(k));
+        Ok(())
     }
 
     /// Brings the window up to date with what happened.
@@ -312,10 +318,10 @@ impl Main {
             let done = match ask {
                 Ask::PickImages { at, link } => pictures("Add Pictures", dialog)
                     .pick_files()
-                    .map(|f| Picked::Images(f, at, link)),
+                    .map(|f| Told::Images(f, at, link)),
                 Ask::ReplaceImage(id) => pictures("Replace Picture", dialog)
                     .pick_file()
-                    .map(|f| Picked::Replace(id, f)),
+                    .map(|f| Told::Replace(id, f)),
                 Ask::Save { what, name } => {
                     let (title, kind, ext) = what.dialog();
                     dialog
@@ -323,7 +329,7 @@ impl Main {
                         .set_file_name(name)
                         .add_filter(kind, &[ext])
                         .save_file()
-                        .map(|f| Picked::Export(what, f))
+                        .map(|f| Told::Export(what, f))
                 }
                 _ => None,
             };
@@ -427,6 +433,8 @@ fn code(key: &Pressed, at: &PhysicalKey) -> u32 {
                 NamedKey::Delete => 0x2E,
                 NamedKey::F2 => 0x71,
                 NamedKey::F9 => 0x78,
+                NamedKey::F10 => 0x79,
+                NamedKey::ContextMenu => 0x5D,
                 _ => 0,
             };
         }
@@ -465,7 +473,7 @@ fn code(key: &Pressed, at: &PhysicalKey) -> u32 {
     }
 }
 
-impl ApplicationHandler<Picked> for Main {
+impl ApplicationHandler<Told> for Main {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.shown.is_none()
             && let Err(e) = self.open(events)
@@ -479,18 +487,33 @@ impl ApplicationHandler<Picked> for Main {
         self.script_step(events);
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, p: Picked) {
+    fn user_event(&mut self, _: &ActiveEventLoop, p: Told) {
         let a = &mut self.ui.app;
         match p {
-            Picked::Images(files, at, link) => a.add_images(&files, at, link),
-            Picked::Replace(id, file) => a.replace_image(&id, &file),
-            Picked::Export(what, path) => a.export(what, &path),
+            Told::Images(files, at, link) => a.add_images(&files, at, link),
+            Told::Replace(id, file) => a.replace_image(&id, &file),
+            Told::Export(what, path) => a.export(what, &path),
+            Told::Access(e) => {
+                use accesskit_winit::WindowEvent::{ActionRequested, InitialTreeRequested};
+                let k = self.scale();
+                match (e.window_event, &mut self.shown) {
+                    (InitialTreeRequested, Some(s)) => {
+                        s.access.update_if_active(|| self.ui.tree(k))
+                    }
+                    (ActionRequested(r), _) => self.ui.asked(&r),
+                    _ => {}
+                }
+                return;
+            }
         }
         a.refresh = true;
         self.ui.settle();
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        if let Some(s) = &mut self.shown {
+            s.access.process_event(&s.w, &e);
+        }
         let k = self.scale();
         let button = |b: MouseButton| match b {
             MouseButton::Left => Some(Button::Left),
@@ -591,6 +614,11 @@ impl ApplicationHandler<Picked> for Main {
         if !self.dropped.is_empty() {
             let files = std::mem::take(&mut self.dropped);
             self.ui.drop_files(&files);
+        }
+        // (The system puts its buttons back whenever something changes in the window.)
+        #[cfg(target_os = "macos")]
+        if let Some(s) = self.shown.as_ref().filter(|_| !self.ui.caps.fullscreen) {
+            super::mac::place_buttons(&s.w, bar_h(self.ui.app.pal.theme));
         }
         let next = self.ui.clock().into_iter().chain(self.step.1).min();
         self.settle(events);

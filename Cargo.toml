@@ -40,6 +40,8 @@ windows = { version = "=0.101.0", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # What the version for macOS and Linux is made with, to try it on Windows.
+accesskit = { version = "0.25", optional = true }
+accesskit_winit = { version = "0.34", optional = true }
 skia-safe = { version = "=0.159.0", features = ["textlayout"], optional = true }
 softbuffer = { version = "0.4", optional = true }
 unicode-segmentation = { version = "1", optional = true }
@@ -47,6 +49,8 @@ winit = { version = "0.30", optional = true }
 
 # Drawing, text, and the window.
 [target.'cfg(not(windows))'.dependencies]
+accesskit = "0.25"
+accesskit_winit = "0.34"
 arboard = { version = "3.7", features = ["wayland-data-control"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 skia-safe = { version = "=0.159.0", features = ["textlayout"] }
@@ -64,7 +68,11 @@ objc2-foundation = { version = "0.2", features = ["NSGeometry"] }
 # the installer (see `installer/`).
 self-contained = ["dep:windows-reactor-setup"]
 # On Windows, the window that macOS and Linux have: for trying it out.
-portable = ["dep:skia-safe", "dep:softbuffer", "dep:unicode-segmentation", "dep:winit"]
+portable = ["dep:accesskit", "dep:accesskit_winit", "dep:skia-safe", "dep:softbuffer", "dep:unicode-segmentation", "dep:winit"]
+
+[dev-dependencies]
+# Reads what screen readers are told, in the tests of `skia`.
+accesskit_consumer = "0"
 
 [build-dependencies]
 winresource = "0.1"

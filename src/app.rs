@@ -1034,7 +1034,7 @@ impl App {
         }
     }
 
-    fn fly_to_item(&mut self, id: &str) {
+    pub fn fly_to_item(&mut self, id: &str) {
         self.unfold(id);
         let Some(r) = self.doc.item(id).and_then(space::rect) else {
             return;

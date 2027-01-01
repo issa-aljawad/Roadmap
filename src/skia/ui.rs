@@ -6,7 +6,8 @@ use super::field::{Field, Go};
 use super::gfx::Gfx;
 use super::layout::Layout;
 use super::pen::{Act, Frame, Menu, Pen, Zone};
-use crate::app::{App, Ask, BarMore, Button, Cmd, Cursor, Dialog, Mods, Row};
+use super::tab::{On, find};
+use crate::app::{App, Ask, BarMore, Button, Cmd, Cursor, Dialog, Mods, Panel, Row};
 use crate::clip;
 use crate::gfx::{Pt, Rect};
 use crate::look::{map_menu, shortcut};
@@ -38,8 +39,20 @@ pub fn keys_shown(s: &str) -> String {
     s.replace("Ctrl+Shift+", "⇧⌘")
         .replace("Ctrl+", "⌘")
         .replace("Shift+", "⇧")
+        .replace("Alt+", "⌥")
         .replace("Del)", "⌫)")
 }
+
+/// Keys that only this window has (see `look::SHORTCUTS`).
+pub const MORE_KEYS: (&str, &[(&str, &str)]) = (
+    "Without the mouse",
+    &[
+        ("From card to card", "Alt+Arrow keys"),
+        ("Go round the buttons", "Tab, Shift+Tab"),
+        ("Use the button you're on", "Enter"),
+        ("The selected card's menu", "Shift+F10"),
+    ],
+);
 
 /// What has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,8 +107,13 @@ pub struct Open {
 impl Open {
     /// The rows of the menu `level` deep.
     fn rows(&self, level: usize) -> &[Row] {
+        self.rows_of(&self.path[..level.min(self.path.len())])
+    }
+
+    /// The rows of the menu that `path` opens.
+    pub fn rows_of(&self, path: &[usize]) -> &[Row] {
         let mut rows = &self.rows[..];
-        for n in &self.path[..level.min(self.path.len())] {
+        for n in path {
             match rows.get(*n) {
                 Some(Row::Sub(_, more)) => rows = more,
                 _ => break,
@@ -162,8 +180,17 @@ pub struct Ui {
     pub frames: Vec<Frame>,
     /// It needs drawing again.
     pub dirty: bool,
-    size: Pt,
-    zones: Vec<Zone>,
+    /// The control the keys are on, when it isn't the canvas or a text box.
+    pub on: Option<On>,
+    /// Show where that is: the keys were used last, and not the mouse.
+    pub ring: bool,
+    /// The panel the keys have to go into once it's drawn.
+    pub enter: Option<Panel>,
+    /// A row of Spotlight was picked with the arrows.
+    pub rows_used: bool,
+    had_dialog: bool,
+    pub size: Pt,
+    pub zones: Vec<Zone>,
     /// Where the pointer is, when it's in the window.
     at: Option<Pt>,
     hot: Option<usize>,
@@ -194,6 +221,11 @@ impl Ui {
             asks: vec![],
             frames: vec![],
             dirty: true,
+            on: None,
+            ring: false,
+            enter: None,
+            rows_used: false,
+            had_dialog: false,
             size: (0.0, 0.0),
             zones: vec![],
             at: None,
@@ -225,8 +257,12 @@ impl Ui {
         self.app.redraw = false;
         self.app.refresh = false;
         self.dirty = self.app.moving();
-        // What's under the pointer may have moved away.
+        // What's under the pointer may have moved away, and what the keys were on.
         self.aim();
+        if self.on_now().is_none() {
+            self.on = None;
+        }
+        self.enter_panel();
     }
 
     fn frame(&mut self, c: &Canvas, w: f64, h: f64, r: &Rect) -> Vec<Rect> {
@@ -260,10 +296,32 @@ impl Ui {
             self.bottom_bar(&d, w, h);
         }
         self.dialog(&d, w, h);
+        self.ring_view(&d);
         self.menu(&d, w, h);
         self.tip_view(&d, w, h);
         self.zones = d.zones.take();
         floats
+    }
+
+    /// A line round the control the keys are on.
+    fn ring_view(&self, d: &Pen) {
+        let Some(on) = self.on.as_ref().filter(|_| self.ring) else {
+            return;
+        };
+        let zones = d.zones.borrow();
+        let Some(z) = find(&zones, on).map(|n| &zones[n]).filter(|z| z.r.w > 0.0) else {
+            return;
+        };
+        // Inside what has no room around it.
+        let by = if z.listed || z.r.y < 4.0 { -1.0 } else { 2.0 };
+        let (r, p) = (z.r.grow(by), &d.p);
+        let rad = if p.btn_radius > 0.0 {
+            p.btn_radius + by
+        } else {
+            0.0
+        };
+        d.g.stroke_round(&r, rad + 2.0, p.panel, 1.0, 5.0);
+        d.g.stroke_round(&r, rad, p.select, 1.0, 2.0);
     }
 
     pub fn caret_shown(&self) -> usize {
@@ -285,7 +343,7 @@ impl Ui {
 
     // ---------- Keeping up ----------
 
-    fn canvas(&self) -> Rect {
+    pub fn canvas(&self) -> Rect {
         canvas_rect(self.app.pal.theme, self.size.0, self.size.1)
     }
 
@@ -312,6 +370,12 @@ impl Ui {
             if self.app.dialog.is_none() {
                 self.focus_on(focus, all);
             }
+        }
+        // A question starts at its safe answer; a name, at its text box.
+        if self.had_dialog != self.app.dialog.is_some() {
+            self.had_dialog = !self.had_dialog;
+            let asks = matches!(&self.app.dialog, Some(d) if !matches!(d, Dialog::Name { .. }));
+            self.on = asks.then_some((Act::Answer(false), 0));
         }
         match &self.app.dialog {
             Some(Dialog::Name { .. }) if self.focus != Focus::Name => {
@@ -342,6 +406,10 @@ impl Ui {
 
     fn focus_on(&mut self, f: Focus, all: bool) {
         self.focus = f;
+        if f != Focus::Canvas {
+            self.on = None;
+            self.rows_used = false;
+        }
         self.slide = 0.0;
         self.field = Field::new(&self.text(), all);
         self.show_caret();
@@ -504,6 +572,8 @@ impl Ui {
         }
         self.at = Some(at);
         self.aim();
+        self.on = None;
+        self.ring = false;
         let zone = self.hot.and_then(|n| self.zones.get(n)).cloned();
         if self.menu.is_some() {
             match zone {
@@ -628,7 +698,7 @@ impl Ui {
 
     // ---------- Doing things ----------
 
-    fn open_menu(&mut self, which: Menu, at: Rect) {
+    pub fn open_menu(&mut self, which: Menu, at: Rect) {
         let rows = match &which {
             Menu::Main => self.app.main_menu(),
             Menu::Card => self.app.card_menu(),
@@ -647,7 +717,7 @@ impl Ui {
         }
     }
 
-    fn act(&mut self, act: Act, at: Rect) {
+    pub fn act(&mut self, act: Act, at: Rect) {
         self.app.refresh = true;
         match act {
             Act::Nothing | Act::Field => {}
@@ -719,7 +789,10 @@ impl Ui {
         match self.focus {
             Focus::Title => self.app.typed(false, &s),
             Focus::Body => self.app.typed(true, &s),
-            Focus::Spot => self.app.spot_typed(&s),
+            Focus::Spot => {
+                self.rows_used = false;
+                self.app.spot_typed(&s)
+            }
             Focus::Name => self.app.dialog_typed(&s),
             Focus::Canvas => {}
         }
@@ -751,6 +824,11 @@ impl Ui {
         }
     }
 
+    /// Types `s` in the text box.
+    pub fn put_in(&mut self, s: &str) {
+        self.insert(s);
+    }
+
     /// What an input method is putting together.
     pub fn composing(&mut self, s: &str) {
         if self.focus != Focus::Canvas && self.field.composing != s {
@@ -774,6 +852,7 @@ impl Ui {
 
     pub fn key(&mut self, k: &Key) {
         self.tip = None;
+        let panel = self.app.panel;
         if self.menu.is_some() {
             self.menu_key(k.code);
         } else {
@@ -784,13 +863,16 @@ impl Ui {
             });
             if let Some(Some(c)) = cmd {
                 self.app.run(c);
-            } else if !self.box_key(k) {
+            } else if !self.control_key(k) && !self.box_key(k) {
                 if typing {
                     self.type_key(k);
                 } else if self.app.dialog.is_none() && !k.alt {
                     self.app.key(k.code, k.mods);
                 }
             }
+        }
+        if self.app.panel.is_some() && self.app.panel != panel {
+            self.enter = self.app.panel;
         }
         self.app.refresh = true;
         self.settle();
@@ -857,8 +939,11 @@ impl Ui {
         }
         match self.focus {
             Focus::Spot => match k.code {
-                0x28 => a.spot_move(1),
-                0x26 => a.spot_move(-1),
+                0x28 | 0x26 | 0x09 => {
+                    let back = k.code == 0x26 || (k.code == 0x09 && k.mods.shift);
+                    a.spot_move(if back { -1 } else { 1 });
+                    self.rows_used = true;
+                }
                 _ if escape => a.close_spot(),
                 _ if enter => {
                     if let Some(n) = a.spot.as_ref().map(|s| s.on) {
@@ -1143,6 +1228,180 @@ mod tests {
         t.ui.released((600.0, 300.0), Button::Left);
         assert!(t.ui.app.panel.is_none());
         Theme::Studio.apply();
+    }
+
+    #[test]
+    fn everything_is_reached_with_the_keys() {
+        for theme in Theme::ALL {
+            let mut t = Test::new(&format!("tab-{}", theme.name().replace(' ', "")));
+            t.ui.app.run(Cmd::SetTheme(theme));
+            t.draw();
+            // All the way round, and back to the canvas.
+            let mut been = vec![];
+            loop {
+                t.key(0x09, false, "");
+                let Some(on) = t.ui.on.clone() else { break };
+                assert!(!been.contains(&on), "{on:?} twice");
+                been.push(on);
+                assert!(been.len() < 60);
+            }
+            for act in [
+                Act::Do(Cmd::AddCard),
+                Act::Menu(Menu::Main),
+                Act::Menu(Menu::View),
+                Act::Do(Cmd::ZoomIn),
+            ] {
+                assert!(been.iter().any(|b| b.0 == act), "{act:?} in {theme:?}");
+            }
+            // The list of themes is gone into, and along with the arrows.
+            t.ui.key(&Key {
+                code: 0x4B,
+                mods: Mods {
+                    ctrl: true,
+                    shift: true,
+                },
+                ..Default::default()
+            });
+            t.draw();
+            assert_eq!(t.ui.on, Some((Act::Do(Cmd::SetTheme(theme)), 0)));
+            let n = Theme::ALL.iter().position(|o| *o == theme).unwrap();
+            t.key(if n == 3 { 0x25 } else { 0x27 }, false, "");
+            t.key(0x0D, false, "\r");
+            let now = Theme::ALL[if n == 3 { 2 } else { n + 1 }];
+            assert_eq!(t.ui.app.pal.theme, now);
+        }
+        Theme::Studio.apply();
+    }
+
+    #[test]
+    fn dialogs_keep_the_keys() {
+        let mut t = Test::new("modal");
+        let id = t.ui.app.doc.id.clone();
+        t.ui.app.run(Cmd::RenameRoadmap(id.clone()));
+        t.draw();
+        // The box, Save, Cancel, and round again.
+        assert!(t.ui.on.is_none());
+        t.key(0x09, false, "");
+        assert_eq!(t.ui.on, Some((Act::Answer(true), 0)));
+        t.key(0x58, false, "x");
+        t.key(0x09, false, "");
+        assert_eq!(t.ui.on, Some((Act::Answer(false), 0)));
+        t.key(0x09, false, "");
+        assert!(t.ui.on.is_none());
+        t.key(0x58, false, "y");
+        assert_eq!(t.ui.field.text, "y");
+        t.key(0x0D, false, "\r");
+        assert_eq!(t.ui.app.doc.name, "y");
+        // Deleting isn't what Enter does by itself.
+        t.ui.app.run(Cmd::DeleteRoadmap(id.clone()));
+        t.draw();
+        assert_eq!(t.ui.on, Some((Act::Answer(false), 0)));
+        t.key(0x0D, false, "\r");
+        assert!(t.ui.app.dialog.is_none());
+        assert_eq!(t.ui.app.doc.id, id);
+    }
+
+    #[test]
+    fn alt_goes_from_card_to_card() {
+        let mut t = Test::new("cards");
+        for (name, x, y) in [("a", 0.0, 0.0), ("b", 400.0, 0.0), ("c", 0.0, 300.0)] {
+            t.ui.app.doc.items.push(crate::model::Item {
+                id: name.into(),
+                title: name.into(),
+                pos: Some([x, y]),
+                ..Default::default()
+            });
+        }
+        let mut go = |code, to: &str| {
+            t.ui.key(&Key {
+                code,
+                alt: true,
+                ..Default::default()
+            });
+            t.draw();
+            assert_eq!(t.ui.app.selected_item().as_deref(), Some(to));
+        };
+        go(0x27, "a");
+        go(0x27, "b");
+        go(0x27, "b");
+        go(0x25, "a");
+        go(0x28, "c");
+        go(0x26, "a");
+    }
+
+    #[test]
+    fn screen_readers_are_told_everything() {
+        use accesskit::{Action, ActionRequest, TreeId};
+        use accesskit_consumer::Tree;
+        let mut t = Test::new("access");
+        // (Reading it checks that it hangs together.)
+        let read = |t: &Test| Tree::new(t.ui.tree(2.0), true);
+        let focus = |t: &Test| {
+            let tree = read(t);
+            let n = tree.state().focus().unwrap();
+            (n.role(), n.label().unwrap_or_default())
+        };
+        let mut names = vec![];
+        for (_, n) in t.ui.tree(1.0).nodes {
+            if n.role() == accesskit::Role::Button {
+                let name = n.label().unwrap_or_default().to_string();
+                assert!(!name.is_empty() && !name.contains('('), "{n:?}");
+                names.push(name);
+            }
+        }
+        for n in ["Add a card", "Undo", "Close", "Zoom, 90%", "More", "Theme"] {
+            assert!(
+                n == "Undo" || names.iter().any(|m| m == n),
+                "{n} of {names:?}"
+            );
+        }
+        t.click(&Act::Do(Cmd::AddCard));
+        t.ui.composed("Plan");
+        t.draw();
+        assert_eq!(focus(&t).0, accesskit::Role::TextInput);
+        t.key(0x28, false, "");
+        assert!(
+            focus(&t).1.starts_with("Description card"),
+            "{:?}",
+            focus(&t)
+        );
+        t.key(0x0D, false, "\r");
+        t.ui.composed("One\nTwo خطة\n");
+        t.draw();
+        {
+            let tree = read(&t);
+            let n = tree.state().focus().unwrap();
+            assert_eq!(n.role(), accesskit::Role::MultilineTextInput);
+            assert_eq!(n.document_range().text(), "One\nTwo خطة\n");
+            assert!(n.text_selection().unwrap().is_degenerate());
+        }
+        t.key(0x1B, false, "");
+        t.key(0x1B, false, "");
+        assert_eq!(focus(&t).1, crate::app::shown_name(&t.ui.app.doc.name));
+        // A card is picked, and its menu opened.
+        let card =
+            t.ui.tree(1.0).nodes.into_iter().find(|(_, n)| {
+                n.role() == accesskit::Role::ListBoxOption && n.label() == Some("Plan")
+            });
+        let ask = |t: &mut Test, id, action| {
+            t.ui.asked(&ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: id,
+                data: None,
+            });
+            t.draw();
+        };
+        let id = card.expect("the card").0;
+        ask(&mut t, id, Action::Click);
+        assert!(t.ui.app.selected_item().is_some());
+        assert_eq!(focus(&t).1, "Plan");
+        ask(&mut t, id, Action::ShowContextMenu);
+        assert_eq!(focus(&t), (accesskit::Role::MenuItem, "Edit".into()));
+        t.key(0x1B, false, "");
+        t.ui.app.run(Cmd::Shortcuts);
+        t.draw();
+        assert_eq!(focus(&t), (accesskit::Role::Button, "Close".into()));
     }
 
     #[test]
