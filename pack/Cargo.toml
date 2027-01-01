@@ -1,0 +1,9 @@
+[package]
+name = "pack"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Builds the Roadmap MSIX package (cargo run -p pack)."
+
+[dependencies]
+resvg = { version = "0.51", default-features = false }
