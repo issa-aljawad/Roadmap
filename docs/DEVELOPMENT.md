@@ -35,7 +35,7 @@ installer/linux/build.sh    # on Linux: dist/Roadmap-<version>-linux-x64.tar.gz
 installer/mac/build.sh      # on a Mac: dist/Roadmap-<version>-macos.dmg
 ```
 
-The `try.sh` beside each one installs the package it made, uses the app with real mouse and key events, and takes pictures. GitHub does all of that with *Actions → Packages → Run workflow*, and keeps the packages and pictures with the run.
+The `try.sh` beside each one installs the package it made, uses the app with real mouse and key events, reads it the way a screen reader does, and takes pictures. GitHub does all of that with *Actions → Packages → Run workflow*, and keeps the packages and pictures with the run.
 
 Build on an old system: the app needs at least the glibc it was built with. Ubuntu 22.04 gives 2.35.
 
@@ -78,7 +78,7 @@ To ship an update, raise `version` in `Cargo.toml` first: Windows only replaces 
 | `src/app.rs` | The app without its window: selecting, dragging, wiring, Spotlight, menus, commands, undo, saving, animations. Its tests use the canvas the way a pointer would |
 | `src/look.rs` | What both windows share: sizes, where the tools are in each theme, shortcuts |
 | `src/winui/` | The window on Windows. `ui.rs` lays it out for each theme: title bar or tabs, list of roadmaps, themes, tools, editing on the card, menus, dialogs. `skin.rs` and `xaml.rs` restyle WinUI's controls to match the theme. `gfx.rs` and `layout.rs` draw with Direct2D and measure text with DirectWrite. `win.rs`, `wheel.rs` and `island.rs` are bits of Windows that windows-reactor doesn't cover |
-| `src/skia/` | The window on macOS and Linux. `window.rs` is the window itself, `ui.rs` what the mouse and keys do, `draw.rs` and `pen.rs` the buttons, lists, menus and dialogs, `field.rs` typing, `gfx.rs` and `layout.rs` drawing and text, `icons.rs` the icons, `mac.rs` a Mac's window buttons, `trial.rs` steps for tests |
+| `src/skia/` | The window on macOS and Linux. `window.rs` is the window itself, `ui.rs` what the mouse and keys do, `draw.rs` and `pen.rs` the buttons, lists, menus and dialogs, `field.rs` typing, `tab.rs` using it with the keys alone, `access.rs` what screen readers are told (with [AccessKit](https://accesskit.dev)), `gfx.rs` and `layout.rs` drawing and text, `icons.rs` the icons, `mac.rs` a Mac's window buttons, `trial.rs` steps for tests |
 | `src/theme.rs` | The four themes: colours, letters, sizes, and how each kind of card looks. Its tests check that text can be read on every colour |
 | `src/model.rs` | Roadmaps, cards, connections, groups |
 | `src/space.rs` | The space's geometry: camera, cards, ports, wires, tidying, overview map |

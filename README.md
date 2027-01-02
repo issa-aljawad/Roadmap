@@ -57,8 +57,6 @@ To update, install the newer version the same way. To remove it: *Settings → A
 
 Linux needs glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12 or Fedora 36. If a library is missing, `install.sh` says which one.
 
-On macOS and Linux, Roadmap doesn't work with screen readers yet, and Tab doesn't move between its buttons.
-
 ## Using it
 
 On a Mac, **⌘** takes the place of Ctrl.
@@ -77,6 +75,7 @@ On a Mac, **⌘** takes the place of Ctrl.
 | Select several | Drag a box on empty canvas, Shift- or Ctrl-click cards, or Ctrl+A. Dragging one moves them all |
 | Move around | The Hand tool (H), the middle button, the arrow keys with nothing selected, or the overview map; scroll zooms around the pointer; a touchpad pans and pinches |
 | Remove connections | The Cut tool (C): draw a line across them |
+| Do without the mouse | Tab goes round the buttons and Enter uses them, on every system. On macOS and Linux, Alt (**⌥** on a Mac) with the arrows goes from card to card, and Shift+F10 opens the card's menu |
 | Arrange everything | **Tidy up** (Ctrl+Shift+T) puts cards in rows, top to bottom, by how they connect |
 
 <details>

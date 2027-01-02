@@ -2,6 +2,7 @@
 //   act place <pid>           where its window is
 //   act click <pid> <x> <y>   clicks there, as parts of the window
 //   act point <pid> <x> <y>   clicks there, in points (from the right when negative)
+//   act read <pid>            what a screen reader is told is in the window
 //   act key <code>            act cmd <code> [shift]            act type <text>
 import AppKit
 
@@ -29,7 +30,35 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
         wait()
     }
 }
+func read(_ e: AXUIElement, _ deep: Int) {
+    func get(_ what: String) -> AnyObject? {
+        var v: CFTypeRef?
+        AXUIElementCopyAttributeValue(e, what as CFString, &v)
+        return v
+    }
+    let name = ["AXTitle", "AXDescription", "AXValue"].compactMap { get($0) as? String }.first { !$0.isEmpty }
+    let on = (get("AXFocused") as? Bool) == true ? " <- the keys are here" : ""
+    print(String(repeating: "  ", count: deep) + "\(get("AXRole") as? String ?? "?"): \(name ?? "")\(on)")
+    if deep < 8 { for c in get("AXChildren") as? [AXUIElement] ?? [] { read(c, deep + 1) } }
+}
 switch a[1] {
+case "read":
+    print(AXIsProcessTrusted() ? "May read" : "May not read")
+    let app = AXUIElementCreateApplication(pid_t(a[2])!)
+    var windows: CFTypeRef?
+    // The first look only tells the app that somebody's reading.
+    for last in [false, true] {
+        let e = AXUIElementCopyAttributeValue(app, "AXWindows" as CFString, &windows)
+        if last, e != .success { print("error \(e.rawValue)") }
+        for w in windows as? [AXUIElement] ?? [] {
+            if last { read(w, 0) } else {
+                var c: CFTypeRef?
+                AXUIElementCopyAttributeValue(w, "AXChildren" as CFString, &c)
+                for v in c as? [AXUIElement] ?? [] { AXUIElementCopyAttributeValue(v, "AXChildren" as CFString, &c) }
+                usleep(700_000)
+            }
+        }
+    }
 case "place": print(window(a[2]))
 case "click":
     let r = window(a[2])
