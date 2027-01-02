@@ -1349,10 +1349,12 @@ mod tests {
                 names.push(name);
             }
         }
-        for n in ["Add a card", "Undo", "Close", "Zoom, 90%", "More", "Theme"] {
+        for n in ["Add a card", "Close", "Zoom, 90%", "More", "Theme"] {
+            // (A Mac has its own button for closing.)
+            let own = n == "Close" && mac_like();
             assert!(
-                n == "Undo" || names.iter().any(|m| m == n),
-                "{n} of {names:?}"
+                own || names.iter().any(|m| m == n),
+                "{n} isn't in {names:?}"
             );
         }
         t.click(&Act::Do(Cmd::AddCard));
